@@ -92,14 +92,12 @@ jobs:
             LICENSE
             ATTRIBUTIONS.md
 
-      - name: Upload generated runtime configuration
-        env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          test -s includes/config.local.php
-          curl --fail --silent --show-error --ftp-create-dirs \
-            --user "$FTP_USERNAME:$FTP_PASSWORD" \
-            --upload-file includes/config.local.php \
-            "ftp://$FTP_SERVER/kirana/includes/config.local.php"
+      - name: Upload runtime configuration via FTP deploy
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: includes/
+          server-dir: kirana/includes/
+          state-name: .ftp-deploy-includes-state.json
