@@ -36,10 +36,21 @@ function db_init(PDO $pdo): void {
     vendorId INTEGER, password_hash TEXT, created_at TEXT,
     address TEXT, city TEXT, pincode TEXT
   )");
+  $pdo->exec("CREATE TABLE IF NOT EXISTS signup_email_otps (
+    email TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    last_sent_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+  )");
   // Migrations for databases created before these columns existed.
   foreach (['address', 'city', 'pincode'] as $col) {
     try { $pdo->exec("ALTER TABLE accounts ADD COLUMN $col TEXT"); } catch (Throwable $e) {}
   }
+  foreach (['firebase_uid TEXT', 'phone_verified_at TEXT'] as $col) {
+    try { $pdo->exec("ALTER TABLE accounts ADD COLUMN $col"); } catch (Throwable $e) {}
+  }
+  $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_firebase_uid
+              ON accounts (firebase_uid) WHERE firebase_uid IS NOT NULL");
+  $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_verified_phone
+              ON accounts (phone) WHERE firebase_uid IS NOT NULL AND phone <> ''");
   $pdo->exec("CREATE TABLE IF NOT EXISTS settings (skey TEXT PRIMARY KEY, svalue TEXT)");
   $pdo->exec("CREATE TABLE IF NOT EXISTS vendors (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, owner TEXT, email TEXT, address TEXT,

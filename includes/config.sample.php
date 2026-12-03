@@ -18,4 +18,9 @@
 return [
   'razorpay_key_id'     => 'rzp_test_xxxxxxxxxxxxxx',
   'razorpay_key_secret' => 'your_key_secret_here',
+  'signup_otp_from_email' => 'no-reply@example.com',
+  'firebase_web_api_key' => '',
+  'firebase_auth_domain' => '',
+  'firebase_project_id' => '',
+  'firebase_app_id' => '',
 ];

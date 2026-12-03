@@ -53,6 +53,20 @@ function razorpay_enabled(): bool {
   return razorpay_key_id() !== '' && razorpay_key_secret() !== '';
 }
 
+/** Public Firebase Web SDK settings used by the customer phone-auth flow. */
+function firebase_phone_auth_config(): ?array {
+  $config = [
+    'apiKey' => config_value('firebase_web_api_key', 'FIREBASE_WEB_API_KEY'),
+    'authDomain' => config_value('firebase_auth_domain', 'FIREBASE_AUTH_DOMAIN'),
+    'projectId' => config_value('firebase_project_id', 'FIREBASE_PROJECT_ID'),
+    'appId' => config_value('firebase_app_id', 'FIREBASE_APP_ID'),
+  ];
+  foreach ($config as $value) {
+    if ($value === '') return null;
+  }
+  return $config;
+}
+
 /** Online (prepaid) payment methods that go through the Razorpay window. */
 function online_payment_methods(): array {
   return ['UPI', 'Card', 'Net Banking', 'Wallet'];

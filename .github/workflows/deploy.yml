@@ -11,24 +11,19 @@ name: Deploy to Hostinger (FTP)
 #   For online payments (optional until you're ready — Cash on Delivery works without them):
 #     RAZORPAY_KEY_ID      = your Razorpay Key ID     (rzp_test_... or rzp_live_...)
 #     RAZORPAY_KEY_SECRET  = your Razorpay Key Secret
+#   For signup email OTP:
+#     SIGNUP_OTP_FROM_EMAIL = a sender address accepted by the hosting mail transport
+#   For customer Firebase phone OTP (public Firebase Web app settings, not secrets):
+#     Repository Variables FIREBASE_WEB_API_KEY, FIREBASE_AUTH_DOMAIN,
+#     FIREBASE_PROJECT_ID, and FIREBASE_APP_ID
 #   The secret key is written to includes/config.local.php on deploy and uploaded to
 #   the server, but is NEVER committed to git (so it stays out of the public repo).
 #
-# KNOWN ISSUE (diagnosed 2026-10-16): the FTP account these secrets point to is
-#   NOT the location that serves kirana.meriise.org. A probe uploaded marker files
-#   (via this same working action) into ./ , public_html/ , public_html/kirana/ ,
-#   kirana/ , and domains/kirana.meriise.org/public_html/ — ALL uploads succeeded,
-#   but NONE became visible at kirana.meriise.org or meriise.org. Meanwhile the
-#   live site's existing files (index.php, login.php, …) are served fine. So no
-#   server-dir value can fix this: the FTP credentials themselves reach the wrong
-#   account/filesystem. The live site is being updated by other means (manual
-#   File Manager upload to the correct account).
-#
-#   TO FIX auto-deploy: in Hostinger hPanel → Files → FTP Accounts, find (or create)
-#   the FTP account whose directory IS the kirana.meriise.org document root (the
-#   folder that already contains index.php), and set FTP_SERVER / FTP_USERNAME /
-#   FTP_PASSWORD to THAT account. A domain-scoped FTP account opens directly in its
-#   docroot, so server-dir: ./ is then correct.
+# Hostinger shows this site's FTP upload folder as public_html, while the
+# application files are in public_html/kirana. The FTP action's server-dir is
+# therefore relative to the FTP account root and must remain kirana/.
+# Ensure the FTP_SERVER / FTP_USERNAME / FTP_PASSWORD repository secrets refer
+# to this Hostinger account.
 
 on:
   push:
@@ -42,14 +37,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Write the Razorpay keys into a local config file (git-ignored) so they ship
-      # to the server without ever being committed. GitHub masks secret values in
-      # logs. If the secrets aren't set yet, empty keys are written and the site
-      # simply falls back to Cash on Delivery until you add them.
-      - name: Write Razorpay keys for production
+      # Write production settings into a local config file, never into git.
+      - name: Write production configuration
         env:
           RZP_ID: ${{ secrets.RAZORPAY_KEY_ID }}
           RZP_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+          OTP_FROM: ${{ secrets.SIGNUP_OTP_FROM_EMAIL }}
+          FB_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY }}
+          FB_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          FB_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FB_APP_ID: ${{ vars.FIREBASE_APP_ID }}
         run: |
           {
             echo '<?php'
@@ -57,6 +54,11 @@ jobs:
             echo 'return ['
             echo "  'razorpay_key_id'     => '${RZP_ID}',"
             echo "  'razorpay_key_secret' => '${RZP_SECRET}',"
+            echo "  'signup_otp_from_email' => '${OTP_FROM}',"
+            echo "  'firebase_web_api_key' => '${FB_API_KEY}',"
+            echo "  'firebase_auth_domain' => '${FB_AUTH_DOMAIN}',"
+            echo "  'firebase_project_id' => '${FB_PROJECT_ID}',"
+            echo "  'firebase_app_id' => '${FB_APP_ID}',"
             echo '];'
           } > includes/config.local.php
 
@@ -66,7 +68,7 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: ./
+          server-dir: kirana/
           # Never overwrite the live database / sessions or repo meta files.
           exclude: |
             **/.git*

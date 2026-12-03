@@ -21,7 +21,7 @@
 </div>
 
 <!-- LocalKirana assistant -->
-<div id="kirana-chat" class="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[80] flex flex-col items-end gap-3" data-open="false">
+<div id="kirana-chat" class="fixed bottom-4 right-3 sm:bottom-6 sm:right-6 z-[80] flex flex-col items-end gap-3" data-open="false">
   <section id="kirana-chat-panel" class="hidden w-[calc(100vw-2rem)] max-w-[22rem] overflow-hidden rounded-2xl border border-green-100 bg-white shadow-2xl shadow-green-950/15" aria-labelledby="kirana-chat-title">
     <div class="flex items-start justify-between gap-3 bg-green-700 px-4 py-4 text-white">
       <div class="flex items-center gap-3">
@@ -50,9 +50,9 @@
       <button type="submit" aria-label="Send message" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-600 text-white transition-colors hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-400 focus:ring-offset-1"><i data-lucide="send" class="h-4 w-4"></i></button>
     </form>
   </section>
-  <button type="button" data-chat-toggle aria-expanded="false" aria-controls="kirana-chat-panel" aria-label="Open Kirana Assistant" class="group relative inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-green-600 text-white shadow-lg shadow-green-900/20 transition-all hover:-translate-y-0.5 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
+  <button type="button" data-chat-toggle aria-expanded="false" aria-controls="kirana-chat-panel" aria-label="Open Kirana Assistant" class="group relative inline-flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-xl sm:rounded-2xl bg-green-600 text-white shadow-lg shadow-green-900/20 transition-all hover:-translate-y-0.5 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
     <span class="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-white bg-amber-400" aria-hidden="true"></span>
-    <i data-lucide="message-circle" class="h-6 w-6 transition-transform group-hover:scale-105"></i>
+    <i data-lucide="message-circle" class="h-5 w-5 sm:h-6 sm:w-6 transition-transform group-hover:scale-105"></i>
   </button>
 </div>
 

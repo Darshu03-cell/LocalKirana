@@ -218,9 +218,13 @@ switch ($do) {
 
   case 'profile_save':
     if (!$user || ($user['role'] ?? '') !== 'customer') { header('Location: login.php'); exit; }
-    account_update_profile($user['email'] ?? '', $_POST);
+    $profileFields = $_POST;
+    if (!empty($user['phone_auth'])) $profileFields['phone'] = $user['phone'] ?? '';
+    account_update_profile($user['email'] ?? '', $profileFields);
     foreach (['name', 'phone', 'address', 'city', 'pincode'] as $k) {
-      $_SESSION['user'][$k] = trim($_POST[$k] ?? ($user[$k] ?? ''));
+      $_SESSION['user'][$k] = $k === 'phone' && !empty($user['phone_auth'])
+        ? ($user['phone'] ?? '')
+        : trim($_POST[$k] ?? ($user[$k] ?? ''));
     }
     set_flash('Profile saved.');
     header('Location: ' . safe_redirect('profile.php'));

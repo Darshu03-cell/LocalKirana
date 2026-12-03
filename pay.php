@@ -68,7 +68,7 @@ require __DIR__ . '/partials/head.php';
     description: "Order payment",
     prefill: {
       name:    <?= json_encode($user['name'] ?? '') ?>,
-      email:   <?= json_encode($user['email'] ?? '') ?>,
+      email:   <?= json_encode($user['contact_email'] ?? $user['email'] ?? '') ?>,
       contact: <?= json_encode($user['phone'] ?? '') ?>
     },
     theme: { color: "#16a34a" },

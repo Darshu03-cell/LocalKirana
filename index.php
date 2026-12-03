@@ -5,6 +5,17 @@ $search = trim($_GET['q'] ?? '');
 $cat    = trim($_GET['cat'] ?? '');
 $allProducts = products();
 $allVendors  = vendors_list();
+$matchingStores = $search === '' ? [] : array_values(array_filter($allVendors, static function (array $vendor) use ($search): bool {
+  $query = mb_strtolower($search);
+  $details = mb_strtolower(implode(' ', [
+    (string) ($vendor['name'] ?? ''),
+    (string) ($vendor['address'] ?? ''),
+    (string) ($vendor['city'] ?? ''),
+  ]));
+  return str_contains($details, $query);
+}));
+$matchingStoreNames = array_column($matchingStores, 'name');
+$storesToDisplay = $matchingStores ?: $allVendors;
 $activeOffers = active_offers();
 
 // The store the customer is shopping at. Once chosen (?store=ID) it is remembered,
@@ -17,11 +28,12 @@ if (isset($_GET['store'])) {
 $selectedStore = isset($_SESSION['shop_store']) ? find_by_id($allVendors, $_SESSION['shop_store']) : null;
 if (!$selectedStore) unset($_SESSION['shop_store']);
 
-$filteredProducts = array_values(array_filter($allProducts, function ($p) use ($search, $cat, $selectedStore) {
+$filteredProducts = array_values(array_filter($allProducts, function ($p) use ($search, $cat, $selectedStore, $matchingStoreNames) {
   if ($selectedStore && ($p['vendor'] ?? '') !== $selectedStore['name']) return false;
   $matchSearch = $search === ''
     || str_contains(mb_strtolower($p['name']), mb_strtolower($search))
-    || str_contains(mb_strtolower($p['category']), mb_strtolower($search));
+    || str_contains(mb_strtolower($p['category']), mb_strtolower($search))
+    || in_array($p['vendor'] ?? '', $matchingStoreNames, true);
   $matchCat = $cat === '' || strcasecmp((string) ($p['category'] ?? ''), $cat) === 0;
   return $matchSearch && $matchCat;
 }));
@@ -47,6 +59,36 @@ $cats      = $CATEGORIES ?? [];
 $favIds    = $isCustomer ? favorite_store_ids($me['email'] ?? '') : [];
 $favStores = $isCustomer ? favorite_stores_list($me['email'] ?? '') : [];
 
+// Surface shops with an active catalog, using only their stored ratings and
+// the number of in-stock products already listed in the marketplace.
+$recommendedStores = [];
+foreach ($allVendors as $vendor) {
+  $availableCount = 0;
+  foreach ($allProducts as $product) {
+    if (($product['vendor'] ?? '') === ($vendor['name'] ?? '') && (int) ($product['stock'] ?? 0) > 0) {
+      $availableCount++;
+    }
+  }
+  if ($availableCount > 0) {
+    $vendor['_available_count'] = $availableCount;
+    $recommendedStores[] = $vendor;
+  }
+}
+usort($recommendedStores, static function (array $a, array $b): int {
+  $ratingOrder = (float) ($b['rating'] ?? 0) <=> (float) ($a['rating'] ?? 0);
+  return $ratingOrder !== 0
+    ? $ratingOrder
+    : ((int) $b['_available_count'] <=> (int) $a['_available_count']);
+});
+$recommendedStores = array_slice($recommendedStores, 0, 4);
+$profileHref = $me
+  ? (($me['role'] ?? '') === 'customer' ? 'profile.php' : dashboard_for($me['role']))
+  : 'login.php';
+$profileLabel = $me ? (trim((string) ($me['name'] ?? '')) ?: 'My profile') : 'Sign in';
+$headerLocation = $me && !empty($me['city']) ? $me['city'] : 'Choose area';
+$showLocationPrompt = !empty($_SESSION['show_location_choice']);
+unset($_SESSION['show_location_choice']);
+
 /** Small 5-star rating row. */
 function stars_html($rating): string {
   $r = (float) $rating;
@@ -65,8 +107,8 @@ function store_card(array $vendor, bool $isCustomer, array $favIds, ?array $sele
   $geoAddr = trim(($vendor['address'] ?? '') . (trim($vendor['city'] ?? '') !== '' ? ', ' . $vendor['city'] : ''));
   ?>
   <div data-store-card data-lat="<?= e($vendor['lat'] ?? '') ?>" data-lng="<?= e($vendor['lng'] ?? '') ?>" data-geo-address="<?= e($geoAddr) ?>"
-       class="group bg-white rounded-2xl border overflow-hidden hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 <?= $isSel ? 'border-green-500 ring-2 ring-green-300' : ($isFav ? 'border-green-300 ring-1 ring-green-200' : 'border-gray-200') ?>">
-    <div class="relative h-44 overflow-hidden">
+       class="group snap-start shrink-0 w-[min(84vw,340px)] sm:w-auto bg-white rounded-xl border overflow-hidden hover:shadow-lg transition-shadow duration-200 <?= $isSel ? 'border-green-500 ring-2 ring-green-300' : ($isFav ? 'border-green-300 ring-1 ring-green-200' : 'border-gray-200') ?>">
+    <div class="relative h-32 sm:h-36 overflow-hidden">
       <img src="<?= e($vendor['image']) ?>" alt="<?= e($vendor['name']) ?>" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
       <div class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"></div>
       <div class="absolute top-3 left-3 flex flex-col items-start gap-1.5">
@@ -85,12 +127,12 @@ function store_card(array $vendor, bool $isCustomer, array $favIds, ?array $sele
         <span class="absolute top-3 right-3 inline-flex items-center gap-1 bg-white/95 text-gray-800 text-xs font-semibold px-2 py-1 rounded-full shadow-sm"><i data-lucide="star" class="w-3.5 h-3.5 text-amber-400 fill-amber-400"></i><?= e(number_format((float) $vendor['rating'], 1)) ?></span>
       <?php endif; ?>
     </div>
-    <div class="p-5">
+    <div class="p-4">
       <h3 class="font-bold text-lg text-gray-900 truncate"><?= e($vendor['name']) ?></h3>
       <p class="text-gray-500 text-sm mt-1 flex items-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4 shrink-0"></i><span class="truncate"><?= e($vendor['address'] ?: $vendor['city'] ?: 'Local store') ?></span></p>
       <?php if (!empty($vendor['deliveryTime'])): ?><p class="text-gray-500 text-sm mt-1 flex items-center gap-1.5"><i data-lucide="clock" class="w-4 h-4 shrink-0"></i><?= e($vendor['deliveryTime']) ?></p><?php endif; ?>
       <?php if ($isCustomer): ?>
-        <form method="post" action="actions.php" class="mt-4">
+        <form method="post" action="actions.php" class="mt-3">
           <input type="hidden" name="do" value="toggle_favorite" />
           <input type="hidden" name="vendor_id" value="<?= e($vendor['id']) ?>" />
           <input type="hidden" name="redirect" value="index.php#stores" />
@@ -100,9 +142,9 @@ function store_card(array $vendor, bool $isCustomer, array $favIds, ?array $sele
         </form>
       <?php endif; ?>
       <?php if ($isSel): ?>
-        <a href="index.php#products" class="mt-3 flex items-center justify-center gap-1.5 w-full bg-green-600 text-white font-medium py-2 rounded-lg"><i data-lucide="check" class="w-4 h-4"></i>Shopping here</a>
+        <a href="shop.php?store=<?= (int) $vendor['id'] ?>" class="mt-3 flex items-center justify-center gap-1.5 w-full bg-green-600 text-white font-medium py-2 rounded-lg"><i data-lucide="check" class="w-4 h-4"></i>Shopping here</a>
       <?php else: ?>
-        <a href="index.php?store=<?= (int) $vendor['id'] ?>#products" class="mt-3 block text-center w-full border border-green-600 text-green-700 hover:bg-green-600 hover:text-white font-medium py-2 rounded-lg transition-colors">Shop at this store</a>
+        <a href="shop.php?store=<?= (int) $vendor['id'] ?>" class="mt-3 block text-center w-full border border-green-600 text-green-700 hover:bg-green-600 hover:text-white font-medium py-2 rounded-lg transition-colors">Shop at this store</a>
       <?php endif; ?>
     </div>
   </div>
@@ -113,125 +155,172 @@ $page_title = $brand;
 require __DIR__ . '/partials/head.php';
 ?>
 <div class="min-h-screen bg-gray-50">
+  <style>
+    .storefront-rail { scrollbar-width: none; -ms-overflow-style: none; }
+    .storefront-rail::-webkit-scrollbar { display: none; }
+    @media (max-width: 430px) {
+      .storefront-rail { scrollbar-width: thin; -ms-overflow-style: auto; scrollbar-color: #047857 #e7e5e4; }
+      .storefront-rail::-webkit-scrollbar { display: block; height: 4px; }
+      .storefront-rail::-webkit-scrollbar-track { background: #e7e5e4; border-radius: 999px; }
+      .storefront-rail::-webkit-scrollbar-thumb { background: #047857; border-radius: 999px; }
+      .recommended-stores-heading { align-items: flex-start; flex-direction: column; gap: 0.5rem; }
+    }
+    @media (max-width: 359px) {
+      .mobile-product-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+  <div id="location-choice" class="fixed inset-0 z-[80] hidden items-center justify-center bg-stone-950/55 p-4" data-show-on-login="<?= $showLocationPrompt ? 'true' : 'false' ?>">
+    <section role="dialog" aria-modal="true" aria-labelledby="location-choice-title" class="w-full max-w-md rounded-2xl border border-stone-200 bg-[#fffdf7] p-5 shadow-2xl sm:p-6">
+      <div class="flex items-start gap-3">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800"><i data-lucide="map-pin" class="h-5 w-5"></i></span>
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-bold uppercase tracking-[0.15em] text-emerald-800">A little closer to home</p>
+          <h2 id="location-choice-title" class="mt-1 text-xl font-bold text-stone-900">Choose your area</h2>
+        </div>
+        <button type="button" data-location-dismiss aria-label="Close location choice" class="rounded-lg p-2 text-stone-500 hover:bg-stone-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <p class="mt-3 text-sm leading-relaxed text-stone-600">Share your current location to sort nearby stores first. Your location stays in this browser and is not saved as a delivery address.</p>
+      <p id="location-choice-status" class="mt-3 hidden rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status" aria-live="polite"></p>
+      <div class="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <button type="button" data-location-use class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"><i data-lucide="locate-fixed" class="h-4 w-4"></i>Use current location</button>
+        <button type="button" data-location-dismiss class="min-h-11 rounded-lg border border-stone-300 px-4 py-3 text-sm font-semibold text-stone-700 hover:bg-stone-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Browse without it</button>
+      </div>
+      <p class="mt-3 text-xs text-stone-500">You can choose or refresh your location any time from Nearby stores.</p>
+    </section>
+  </div>
   <!-- Header -->
-  <header class="bg-white/90 backdrop-blur border-b border-gray-200 sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-      <a href="index.php" class="flex items-center gap-2.5 shrink-0">
-        <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-green-600 text-white shadow-sm"><i data-lucide="shopping-basket" class="w-6 h-6"></i></span>
-        <span class="text-xl font-extrabold tracking-tight text-gray-900"><?= e($brand) ?></span>
+  <header class="bg-white border-b border-stone-200 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2 grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 sm:gap-x-3 gap-y-2 items-center">
+      <a href="index.php" class="flex min-w-0 items-center gap-2 shrink-0" aria-label="<?= e($brand) ?> home">
+        <span class="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-emerald-700 text-white"><i data-lucide="shopping-basket" class="w-5 h-5"></i></span>
+        <span class="min-w-0 whitespace-nowrap text-[15px] sm:text-lg md:text-xl font-extrabold tracking-tight text-stone-900"><span class="sm:hidden">Local Kirana</span><span class="hidden sm:inline"><?= e($brand) ?></span></span>
       </a>
 
-      <nav class="flex items-center gap-1 text-sm">
-        <a href="index.php#stores" class="hidden md:inline-flex px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Stores</a>
-        <a href="index.php#products" class="hidden md:inline-flex px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Products</a>
+      <div class="hidden lg:flex min-w-0 items-center gap-2">
+        <button type="button" data-header-near-me <?= $allVendors ? '' : 'disabled' ?> class="flex min-w-0 shrink-0 items-center gap-2 text-left rounded-lg px-2.5 py-1.5 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50" aria-label="Choose your delivery location">
+          <i data-lucide="map-pin" class="w-4 h-4 text-emerald-700 shrink-0"></i>
+          <span class="min-w-0"><span class="block text-[10px] uppercase tracking-[0.14em] font-bold text-stone-500">Delivering to</span><span data-header-location-label class="block text-sm font-semibold text-stone-900 truncate max-w-36"><?= e($headerLocation) ?></span></span>
+        </button>
+        <form action="index.php#products" method="get" class="flex min-h-11 items-center gap-2 bg-stone-100 border border-stone-200 rounded-xl px-3 min-w-0 flex-1">
+          <?php if ($cat !== ''): ?><input type="hidden" name="cat" value="<?= e($cat) ?>" /><?php endif; ?>
+          <?php if ($selectedStore): ?><input type="hidden" name="store" value="<?= (int) $selectedStore['id'] ?>" /><?php endif; ?>
+          <i data-lucide="search" class="w-4 h-4 text-stone-500 shrink-0"></i>
+          <input name="q" value="<?= e($search) ?>" placeholder="Search products or stores..." aria-label="Search products or stores" class="h-11 w-0 flex-1 min-w-0 border-0 bg-transparent outline-none text-sm text-stone-900 placeholder:text-stone-500" />
+          <button class="text-sm font-semibold text-emerald-800 hover:text-emerald-950">Search</button>
+        </form>
+      </div>
+
+      <nav class="flex items-center justify-end gap-0.5 sm:gap-1 text-sm">
+        <a href="index.php#stores" class="hidden lg:inline-flex px-2.5 py-2 rounded-lg text-stone-600 hover:text-stone-900 hover:bg-stone-100 font-medium">Stores</a>
         <?php if ($me): ?>
           <?php if (($me['role'] ?? '') === 'customer'): ?>
-            <a href="orders.php" class="hidden sm:inline-flex px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">My Orders</a>
-            <a href="profile.php" class="hidden sm:inline-flex px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Profile</a>
-          <?php else: ?>
-            <a href="<?= e(dashboard_for($me['role'])) ?>" class="px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Dashboard</a>
+            <a href="orders.php" class="hidden lg:inline-flex px-2.5 py-2 rounded-lg text-stone-600 hover:text-stone-900 hover:bg-stone-100 font-medium">My Orders</a>
           <?php endif; ?>
-          <a href="logout.php" class="px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Logout</a>
-        <?php else: ?>
-          <a href="login.php" class="px-3 py-2 rounded-lg text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium">Login</a>
-          <a href="login.php?mode=signup" class="hidden sm:inline-flex px-3.5 py-2 rounded-lg border border-green-600 text-green-700 hover:bg-green-50 font-medium">Sign Up</a>
         <?php endif; ?>
-        <a href="cart.php" class="relative inline-flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-3.5 py-2 rounded-lg font-medium shadow-sm ml-1">
-          <i data-lucide="shopping-cart" class="w-5 h-5"></i><span class="hidden sm:inline">Cart</span>
+        <a href="<?= e($profileHref) ?>" class="inline-flex items-center gap-2 px-1.5 sm:px-2.5 py-2 rounded-lg text-stone-700 hover:bg-stone-100 font-medium" aria-label="<?= e($profileLabel) ?>">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-amber-100 text-amber-900"><i data-lucide="user-round" class="w-4 h-4"></i></span>
+          <span class="hidden xl:inline max-w-24 truncate"><?= e($profileLabel) ?></span>
+        </a>
+        <?php if (!$me): ?><a href="login.php?role=customer&amp;mode=signup" class="hidden sm:inline-flex px-3 py-2 rounded-lg text-emerald-800 hover:bg-emerald-50 font-semibold">Join</a><?php endif; ?>
+        <?php if ($me): ?><a href="logout.php" aria-label="Log out" class="inline-flex items-center gap-1.5 px-2 py-2 rounded-lg text-stone-600 hover:bg-stone-100 font-medium"><i data-lucide="log-out" class="w-4 h-4"></i><span class="hidden lg:inline">Logout</span></a><?php endif; ?>
+        <a href="cart.php" class="relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 sm:px-3 py-2 rounded-lg font-semibold ml-0.5 sm:ml-1">
+          <i data-lucide="shopping-bag" class="w-4 h-4"></i><span class="hidden sm:inline">Cart</span>
           <span data-cart-count class="<?= $cartCount > 0 ? '' : 'hidden ' ?>absolute -top-2 -right-2 bg-amber-500 text-white text-xs font-bold rounded-full min-w-[1.25rem] h-5 px-1 flex items-center justify-center ring-2 ring-white"><?= $cartCount ?></span>
         </a>
       </nav>
+      <div class="lg:hidden col-span-2 grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
+        <button type="button" data-header-near-me <?= $allVendors ? '' : 'disabled' ?> class="flex min-h-11 min-w-0 items-center gap-1.5 px-2 py-2 text-left rounded-lg hover:bg-emerald-50 disabled:opacity-50" aria-label="Choose your delivery location">
+          <i data-lucide="map-pin" class="w-4 h-4 text-emerald-700 shrink-0"></i>
+          <span data-header-location-label class="min-w-0 flex-1 text-xs font-semibold text-stone-800 truncate"><?= e($headerLocation) ?></span>
+        </button>
+        <form action="index.php#products" method="get" class="flex min-h-11 items-center gap-2 bg-stone-100 border border-stone-200 rounded-xl px-3 min-w-0">
+          <?php if ($cat !== ''): ?><input type="hidden" name="cat" value="<?= e($cat) ?>" /><?php endif; ?>
+          <?php if ($selectedStore): ?><input type="hidden" name="store" value="<?= (int) $selectedStore['id'] ?>" /><?php endif; ?>
+          <i data-lucide="search" class="w-4 h-4 text-stone-500 shrink-0"></i>
+          <input name="q" value="<?= e($search) ?>" placeholder="Search products" aria-label="Search products and stores" class="h-11 w-0 flex-1 min-w-0 border-0 bg-transparent outline-none text-sm text-stone-900 placeholder:text-stone-500" />
+        </form>
+      </div>
     </div>
   </header>
 
-  <!-- Hero -->
-  <section class="relative overflow-hidden bg-gradient-to-br from-green-700 via-green-600 to-emerald-500 text-white">
-    <div class="absolute -top-24 -right-24 w-96 h-96 bg-white/10 rounded-full blur-2xl"></div>
-    <div class="absolute -bottom-32 -left-16 w-96 h-96 bg-emerald-300/20 rounded-full blur-3xl"></div>
-    <div class="relative max-w-7xl mx-auto px-4 py-16 md:py-20">
-      <div class="max-w-2xl">
-        <span class="inline-flex items-center gap-2 bg-white/15 backdrop-blur px-3 py-1 rounded-full text-sm font-medium mb-5"><i data-lucide="sparkles" class="w-4 h-4"></i>Fresh from your neighbourhood</span>
-        <h2 class="text-4xl md:text-5xl font-extrabold leading-tight mb-4">Your Local Kirana,<br class="hidden sm:block" /> Now Online</h2>
-        <p class="text-lg text-green-50 mb-8 max-w-xl"><?= e(brand_tagline()) ?></p>
-        <form action="index.php#products" method="get" class="flex items-center gap-2 bg-white rounded-xl p-2 shadow-lg max-w-xl">
-          <i data-lucide="search" class="w-5 h-5 text-gray-400 ml-2 shrink-0"></i>
-          <input name="q" value="<?= e($search) ?>" placeholder="Search products or categories..." class="flex-1 border-0 outline-none text-gray-900 px-1 py-2 bg-transparent" />
-          <button class="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-medium shrink-0">Search</button>
-        </form>
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 mt-6 text-sm text-green-50">
-          <span class="inline-flex items-center gap-1.5"><i data-lucide="package" class="w-4 h-4"></i><?= count($allProducts) ?> products</span>
-          <span class="inline-flex items-center gap-1.5"><i data-lucide="store" class="w-4 h-4"></i><?= count($allVendors) ?> local stores</span>
-          <span class="inline-flex items-center gap-1.5"><i data-lucide="truck" class="w-4 h-4"></i>Free delivery</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Features -->
-  <section class="py-10 bg-white border-b border-gray-100">
+  <!-- Quick category navigation -->
+  <nav class="bg-white border-b border-stone-200" aria-label="Shop categories">
     <div class="max-w-7xl mx-auto px-4">
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <?php foreach ([['package', 'Local Selection', 'From neighbourhood stores'], ['truck', 'Quick Delivery', 'Delivered from nearby'], ['shield-check', 'Safe & Secure', 'Protected checkout'], ['leaf', 'Fresh Quality', 'Sourced locally']] as $f): ?>
-          <div class="flex items-start gap-3 p-4 rounded-xl hover:bg-gray-50 transition-colors">
-            <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-green-50 text-green-600 shrink-0"><i data-lucide="<?= $f[0] ?>" class="w-6 h-6"></i></span>
-            <div><h3 class="font-semibold text-gray-900"><?= e($f[1]) ?></h3><p class="text-gray-500 text-sm mt-0.5"><?= e($f[2]) ?></p></div>
-          </div>
+      <?php $allItemsHref = 'index.php?' . ($search !== '' ? 'q=' . urlencode($search) . '&' : '') . ($selectedStore ? 'store=' . (int) $selectedStore['id'] : '') . '#products'; ?>
+      <div class="storefront-rail flex items-center gap-2 overflow-x-auto py-2.5">
+        <a href="<?= e($allItemsHref) ?>" <?= $cat === '' ? 'aria-current="page"' : '' ?> class="shrink-0 rounded-full px-3.5 py-2 text-sm font-semibold transition-colors <?= $cat === '' ? 'bg-emerald-800 text-white' : 'text-stone-700 hover:bg-emerald-50 hover:text-emerald-900' ?>">All items</a>
+        <?php foreach ($cats as $category): ?>
+          <?php $categoryHref = 'index.php?cat=' . urlencode($category['name']) . ($search !== '' ? '&q=' . urlencode($search) : '') . ($selectedStore ? '&store=' . (int) $selectedStore['id'] : '') . '#products'; ?>
+          <a href="<?= e($categoryHref) ?>" <?= strcasecmp($cat, $category['name']) === 0 ? 'aria-current="page"' : '' ?> class="shrink-0 rounded-full px-3.5 py-2 text-sm font-medium transition-colors <?= strcasecmp($cat, $category['name']) === 0 ? 'bg-emerald-800 text-white' : 'text-stone-700 hover:bg-emerald-50 hover:text-emerald-900' ?>"><?= e($category['name']) ?></a>
         <?php endforeach; ?>
       </div>
     </div>
+  </nav>
+
+  <!-- Compact storefront introduction -->
+  <section class="bg-[#f7f6ef] px-4 py-4 md:py-5">
+    <div class="relative mx-auto flex max-w-7xl items-center justify-between gap-5 overflow-hidden rounded-2xl bg-emerald-800 px-5 py-5 text-white sm:px-7 md:px-9">
+      <div class="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full border-[28px] border-white/5"></div>
+      <div class="relative max-w-2xl">
+        <p class="mb-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.16em] text-emerald-100"><i data-lucide="store" class="h-3.5 w-3.5"></i>Good things, close to home</p>
+        <h1 class="text-xl font-extrabold leading-tight sm:text-2xl md:text-3xl"><?= e(brand_tagline()) ?></h1>
+        <p class="mt-1.5 max-w-xl text-sm text-emerald-50">Browse neighbourhood stores, find everyday essentials, and choose where you shop.</p>
+        <a href="#products" class="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-white underline decoration-white/50 underline-offset-4 hover:decoration-white">Browse products <i data-lucide="arrow-down" class="h-4 w-4"></i></a>
+      </div>
+      <div class="relative hidden shrink-0 border-l border-white/20 pl-7 text-right sm:block">
+        <p class="text-2xl font-extrabold"><?= count($allProducts) ?></p>
+        <p class="text-xs text-emerald-100">products listed</p>
+        <p class="mt-2 text-lg font-bold"><?= count($allVendors) ?></p>
+        <p class="text-xs text-emerald-100">local stores</p>
+      </div>
+    </div>
   </section>
 
-  <!-- Offers -->
-  <?php if ($activeOffers): ?>
-    <section class="py-10 bg-amber-50 border-y border-amber-100">
-      <div class="max-w-7xl mx-auto px-4">
-        <div class="flex items-center gap-2 mb-5"><i data-lucide="badge-percent" class="w-6 h-6 text-amber-600"></i><h2 class="text-2xl font-bold text-gray-900">Offers for You</h2></div>
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <?php foreach ($activeOffers as $offer): ?>
-            <div class="bg-white border border-amber-200 rounded-xl p-5 flex items-start justify-between gap-4 shadow-sm">
-              <div><p class="text-xs font-semibold uppercase tracking-wide text-amber-600 mb-1"><?= e($offer['discount']) ?></p><h3 class="font-bold text-gray-900"><?= e($offer['title']) ?></h3><?php if ($offer['description'] !== ''): ?><p class="text-sm text-gray-500 mt-1"><?= e($offer['description']) ?></p><?php endif; ?><?php if ($offer['code'] !== ''): ?><p class="inline-flex mt-3 bg-gray-100 rounded px-2 py-1 text-xs font-mono font-semibold text-gray-700">Code: <?= e($offer['code']) ?></p><?php endif; ?></div>
-              <a href="#products" class="shrink-0 text-sm font-medium text-green-700 hover:text-green-800">Shop now</a>
-            </div>
+  <!-- Shop by category -->
+  <section class="bg-[#f7f6ef] pb-5">
+    <div class="mx-auto max-w-7xl px-4">
+      <div class="mb-3 flex items-center justify-between gap-3">
+        <h2 class="text-lg font-bold text-stone-900">Shop by category</h2>
+        <a href="<?= e($allItemsHref) ?>" class="shrink-0 text-sm font-semibold text-emerald-800 hover:underline">View all</a>
+      </div>
+      <?php if ($cats): ?>
+        <div class="storefront-rail flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1" aria-label="Browse product categories">
+          <?php foreach ($cats as $i => $category): ?>
+            <?php $categoryHref = 'index.php?cat=' . urlencode($category['name']) . ($search !== '' ? '&q=' . urlencode($search) : '') . ($selectedStore ? '&store=' . (int) $selectedStore['id'] : '') . '#products'; ?>
+            <a href="<?= e($categoryHref) ?>" class="group flex w-32 shrink-0 snap-start items-center gap-2.5 rounded-xl border <?= strcasecmp($cat, $category['name']) === 0 ? 'border-emerald-500 ring-1 ring-emerald-200' : 'border-stone-200' ?> bg-white p-2.5 hover:border-emerald-400 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700 sm:w-40">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg <?= $i % 3 === 0 ? 'bg-emerald-50' : ($i % 3 === 1 ? 'bg-amber-50' : 'bg-orange-50') ?> text-xl" aria-hidden="true"><?= e($category['icon']) ?></span>
+              <span class="text-xs font-semibold leading-tight text-stone-800"><?= e($category['name']) ?></span>
+            </a>
           <?php endforeach; ?>
         </div>
-      </div>
-    </section>
-  <?php endif; ?>
-
-  <!-- Regular / Family Stores -->
-  <?php if ($isCustomer && $favStores): ?>
-    <section class="py-10 bg-white border-b border-gray-100">
-      <div class="max-w-7xl mx-auto px-4">
-        <div class="flex items-center gap-2 mb-5"><i data-lucide="heart" class="w-6 h-6 text-amber-500 fill-amber-500"></i><h2 class="text-2xl font-bold text-gray-900">Your Regular / Family Stores</h2></div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          <?php foreach ($favStores as $vendor): store_card($vendor, $isCustomer, $favIds, $selectedStore); endforeach; ?>
-        </div>
-      </div>
-    </section>
-  <?php endif; ?>
+      <?php else: ?>
+        <p class="text-sm text-stone-600">Categories will appear here as they are added to the catalog.</p>
+      <?php endif; ?>
+    </div>
+  </section>
 
   <!-- Nearby Stores -->
-  <section id="stores" class="py-14 bg-gray-50">
+  <section id="stores" class="bg-stone-50 py-7 md:py-9">
     <div class="max-w-7xl mx-auto px-4">
-      <div class="flex items-end justify-between mb-8">
+      <div class="flex items-end justify-between mb-4">
         <div>
-          <h2 class="text-2xl md:text-3xl font-bold text-gray-900">Stores Near You</h2>
+          <h2 class="text-xl md:text-2xl font-bold text-gray-900">Nearby stores</h2>
           <p class="text-gray-500 mt-1"><?= $isCustomer ? 'Tap the heart to save a shop as your Regular / Family Store' : 'Shop from trusted local kirana stores' ?></p>
         </div>
       </div>
       <?php if ($allVendors): ?>
         <!-- Near me: uses the browser's location (only if the customer allows it) -->
-        <div class="bg-white border border-blue-100 rounded-2xl p-4 mb-6 flex items-center justify-between gap-3 flex-wrap">
+        <div class="bg-white border border-emerald-100 rounded-xl p-3 mb-4 flex items-center justify-between gap-3 flex-wrap">
           <p class="text-sm text-gray-600 flex items-center gap-2"><i data-lucide="locate-fixed" class="w-5 h-5 text-blue-600 shrink-0"></i>
             <span data-near-status>Allow location to see the shops and delivery partners closest to you.</span></p>
-          <button type="button" data-near-me class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg"><i data-lucide="navigation" class="w-4 h-4"></i>Use my location</button>
+          <button type="button" data-near-me class="inline-flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold px-4 py-2 rounded-lg"><i data-lucide="navigation" class="w-4 h-4"></i>Use my location</button>
         </div>
         <div id="near-partners" class="hidden mb-8">
-          <h3 class="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2"><i data-lucide="bike" class="w-5 h-5 text-blue-600"></i>Delivery partners near you</h3>
+          <h3 class="text-lg font-bold text-gray-900 mb-3 flex items-center gap-2"><i data-lucide="bike" class="w-5 h-5 text-emerald-700"></i>Delivery partners near you</h3>
           <div id="near-partners-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
         </div>
-        <div id="store-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          <?php foreach ($allVendors as $vendor): store_card($vendor, $isCustomer, $favIds, $selectedStore); endforeach; ?>
+        <div id="store-grid" class="storefront-rail -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+          <?php foreach ($storesToDisplay as $vendor): store_card($vendor, $isCustomer, $favIds, $selectedStore); endforeach; ?>
         </div>
       <?php else: ?>
         <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
@@ -243,16 +332,106 @@ require __DIR__ . '/partials/head.php';
     </div>
   </section>
 
-  <!-- Products -->
-  <section id="products" class="py-14 bg-white">
+  <!-- Recommended Stores -->
+  <section id="recommended" class="border-b border-stone-200 bg-white py-7 md:py-9">
     <div class="max-w-7xl mx-auto px-4">
-      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+      <div class="recommended-stores-heading flex items-end justify-between gap-4 mb-4">
+        <div>
+          <p class="text-xs uppercase tracking-[0.16em] font-bold text-emerald-800 mb-1">Good places to start</p>
+          <h2 class="text-xl md:text-2xl font-bold text-stone-900">Recommended stores</h2>
+          <p class="text-sm text-stone-600 mt-1">Based on store ratings and in-stock items.</p>
+        </div>
+        <a href="#stores" class="shrink-0 text-sm font-semibold text-emerald-800 hover:text-emerald-950">All nearby stores <span aria-hidden="true">→</span></a>
+      </div>
+      <?php if ($recommendedStores): ?>
+        <div class="storefront-rail flex gap-4 overflow-x-auto pb-3 snap-x snap-mandatory" aria-label="Recommended local stores">
+          <?php foreach ($recommendedStores as $vendor): ?>
+            <?php
+              $isFav = in_array((int) $vendor['id'], $favIds, true);
+              $isSel = $selectedStore && (int) $selectedStore['id'] === (int) $vendor['id'];
+              $vendorAddress = trim((string) ($vendor['address'] ?? ''));
+              if ($vendorAddress === '') $vendorAddress = trim((string) ($vendor['city'] ?? '')) ?: 'Local store';
+            ?>
+            <article class="snap-start shrink-0 w-72 sm:w-80 overflow-hidden rounded-xl border <?= $isSel ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200' ?> bg-white">
+              <a href="shop.php?store=<?= (int) $vendor['id'] ?>" class="group relative block h-40 overflow-hidden bg-stone-100">
+                <img src="<?= e($vendor['image'] ?? '') ?>" alt="<?= e($vendor['name']) ?>" class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+                <span class="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent"></span>
+                <?php if (!empty($vendor['verified'])): ?><span class="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800"><i data-lucide="badge-check" class="w-3.5 h-3.5"></i>Verified</span><?php endif; ?>
+                <?php if ((float) ($vendor['rating'] ?? 0) > 0): ?><span class="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-stone-900"><i data-lucide="star" class="w-3.5 h-3.5 fill-amber-400 text-amber-400"></i><?= e(number_format((float) $vendor['rating'], 1)) ?></span><?php endif; ?>
+                <span class="absolute bottom-3 left-3 text-white font-semibold"><?= e($vendor['name']) ?></span>
+              </a>
+              <div class="p-4">
+                <p class="flex items-center gap-1.5 text-sm text-stone-600"><i data-lucide="map-pin" class="w-4 h-4 shrink-0 text-stone-500"></i><span class="truncate"><?= e($vendorAddress) ?></span></p>
+                <p class="mt-2 text-xs font-semibold uppercase tracking-wide text-emerald-800"><?= (int) $vendor['_available_count'] ?> in-stock item<?= (int) $vendor['_available_count'] === 1 ? '' : 's' ?> listed</p>
+                <div class="mt-4 flex items-center gap-2">
+                  <?php if ($isCustomer): ?>
+                    <form method="post" action="actions.php" class="shrink-0">
+                      <input type="hidden" name="do" value="toggle_favorite" />
+                      <input type="hidden" name="vendor_id" value="<?= (int) $vendor['id'] ?>" />
+                      <input type="hidden" name="redirect" value="index.php#recommended" />
+                      <button type="submit" aria-label="<?= $isFav ? 'Remove ' : 'Save ' ?><?= e($vendor['name']) ?><?= $isFav ? ' from regular stores' : ' as a regular store' ?>" class="inline-flex items-center justify-center w-10 h-10 rounded-lg border <?= $isFav ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-stone-200 text-stone-600 hover:border-amber-300 hover:text-amber-700' ?>">
+                        <i data-lucide="heart" class="w-4 h-4 <?= $isFav ? 'fill-amber-500 text-amber-500' : '' ?>"></i>
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                  <a href="shop.php?store=<?= (int) $vendor['id'] ?>" class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg <?= $isSel ? 'bg-emerald-800' : 'bg-emerald-700 hover:bg-emerald-800' ?> px-3 py-2.5 text-sm font-semibold text-white">
+                    <i data-lucide="<?= $isSel ? 'check' : 'shopping-basket' ?>" class="w-4 h-4"></i><?= $isSel ? 'Shopping here' : 'Shop this store' ?>
+                  </a>
+                </div>
+              </div>
+            </article>
+          <?php endforeach; ?>
+        </div>
+      <?php else: ?>
+        <div class="rounded-xl border border-dashed border-stone-300 bg-stone-50 px-5 py-8 text-center">
+          <i data-lucide="store" class="mx-auto mb-2 h-8 w-8 text-stone-400"></i>
+          <p class="font-semibold text-stone-800">No recommended stores just yet</p>
+          <p class="mt-1 text-sm text-stone-600">Stores with in-stock items will be featured here.</p>
+        </div>
+      <?php endif; ?>
+    </div>
+  </section>
+
+  <!-- Offers -->
+  <?php if ($activeOffers): ?>
+    <section class="py-6 bg-amber-50 border-y border-amber-100">
+      <div class="max-w-7xl mx-auto px-4">
+        <div class="flex items-center gap-2 mb-4"><i data-lucide="badge-percent" class="w-5 h-5 text-amber-600"></i><h2 class="text-xl font-bold text-gray-900">Offers for you</h2></div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <?php foreach ($activeOffers as $offer): ?>
+            <div class="bg-white border border-amber-200 rounded-xl p-4 flex items-start justify-between gap-4">
+              <div><p class="text-xs font-semibold uppercase tracking-wide text-amber-600 mb-1"><?= e($offer['discount']) ?></p><h3 class="font-bold text-gray-900"><?= e($offer['title']) ?></h3><?php if ($offer['description'] !== ''): ?><p class="text-sm text-gray-500 mt-1"><?= e($offer['description']) ?></p><?php endif; ?><?php if ($offer['code'] !== ''): ?><p class="inline-flex mt-3 bg-gray-100 rounded px-2 py-1 text-xs font-mono font-semibold text-gray-700">Code: <?= e($offer['code']) ?></p><?php endif; ?></div>
+              <a href="#products" class="shrink-0 text-sm font-medium text-green-700 hover:text-green-800">Shop now</a>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Regular / Family Stores -->
+  <?php if ($isCustomer && $favStores): ?>
+    <section class="py-6 bg-white border-b border-gray-100">
+      <div class="max-w-7xl mx-auto px-4">
+        <div class="flex items-center gap-2 mb-4"><i data-lucide="heart" class="w-5 h-5 text-amber-500 fill-amber-500"></i><h2 class="text-xl font-bold text-gray-900">Your Regular / Family Stores</h2></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <?php foreach ($favStores as $vendor): store_card($vendor, $isCustomer, $favIds, $selectedStore); endforeach; ?>
+        </div>
+      </div>
+    </section>
+  <?php endif; ?>
+
+  <!-- Products -->
+  <section id="products" class="py-8 md:py-10 bg-white">
+    <div class="max-w-7xl mx-auto px-4">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-4">
         <div>
           <h2 class="text-2xl md:text-3xl font-bold text-gray-900"><?= $selectedStore ? 'Products at ' . e($selectedStore['name']) : 'Products' ?></h2>
           <p class="text-gray-500 mt-1"><?= count($filteredProducts) ?> item<?= count($filteredProducts) === 1 ? '' : 's' ?> available<?= $cat !== '' ? ' in ' . e($cat) : '' ?><?= $selectedStore ? '' : ' from all stores' ?></p>
         </div>
         <form action="index.php#products" method="get" class="flex items-center gap-2 bg-gray-100 rounded-lg px-3 py-2 w-full md:w-80">
           <?php if ($cat !== ''): ?><input type="hidden" name="cat" value="<?= e($cat) ?>" /><?php endif; ?>
+          <?php if ($selectedStore): ?><input type="hidden" name="store" value="<?= (int) $selectedStore['id'] ?>" /><?php endif; ?>
           <i data-lucide="search" class="w-5 h-5 text-gray-400 shrink-0"></i>
           <input name="q" value="<?= e($search) ?>" placeholder="Search products..." class="flex-1 border-0 bg-transparent outline-none text-sm" />
         </form>
@@ -272,24 +451,24 @@ require __DIR__ . '/partials/head.php';
       <?php endif; ?>
 
       <!-- Category chips -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-3 mb-6 -mx-1 px-1">
-        <a href="index.php?<?= $search !== '' ? 'q=' . urlencode($search) . '&' : '' ?>#products" class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border transition-colors <?= $cat === '' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:border-green-300' ?>">All</a>
+      <div class="storefront-rail flex items-center gap-2 overflow-x-auto pb-3 mb-4 -mx-1 px-1">
+        <a href="index.php?<?= $search !== '' ? 'q=' . urlencode($search) . '&' : '' ?><?= $selectedStore ? 'store=' . (int) $selectedStore['id'] . '&' : '' ?>#products" class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border transition-colors <?= $cat === '' ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:border-green-300' ?>">All</a>
         <?php foreach ($cats as $c): ?>
-          <a href="index.php?cat=<?= urlencode($c['name']) ?><?= $search !== '' ? '&q=' . urlencode($search) : '' ?>#products" class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border transition-colors <?= strcasecmp($cat, $c['name']) === 0 ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:border-green-300' ?>">
+          <a href="index.php?cat=<?= urlencode($c['name']) ?><?= $search !== '' ? '&q=' . urlencode($search) : '' ?><?= $selectedStore ? '&store=' . (int) $selectedStore['id'] : '' ?>#products" class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border transition-colors <?= strcasecmp($cat, $c['name']) === 0 ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:border-green-300' ?>">
             <span><?= $c['icon'] ?></span><?= e($c['name']) ?>
           </a>
         <?php endforeach; ?>
       </div>
 
       <?php if ($filteredProducts): ?>
-        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+        <div class="mobile-product-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
           <?php foreach ($filteredProducts as $product): $stock = (int) $product['stock']; ?>
-            <div id="p-<?= (int) $product['id'] ?>" class="scroll-mt-24 group bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-xl hover:-translate-y-0.5 transition-all duration-200 flex flex-col">
+            <div id="p-<?= (int) $product['id'] ?>" class="scroll-mt-24 group bg-white border border-gray-200 rounded-xl overflow-hidden hover:shadow-lg transition-shadow duration-200 flex flex-col">
               <div class="relative aspect-[4/3] overflow-hidden bg-gray-100">
                 <img src="<?= e($product['image']) ?>" alt="<?= e($product['name']) ?>" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                 <span class="absolute top-3 left-3 bg-white/95 text-gray-700 text-xs font-medium px-2 py-0.5 rounded-full shadow-sm"><?= e($product['category']) ?></span>
                 <?php if (!empty($product['hygiene_verified'])): ?>
-                  <span class="absolute top-3 right-3 inline-flex items-center gap-1 bg-teal-600 text-white text-xs font-semibold px-2 py-0.5 rounded-full shadow-sm"><i data-lucide="shield-check" class="w-3 h-3"></i>Hygiene</span>
+                  <span aria-label="Hygiene verified" title="Hygiene verified" class="absolute top-3 right-3 inline-flex items-center gap-1 bg-teal-600 text-white text-[10px] sm:text-xs font-semibold px-1.5 sm:px-2 py-0.5 rounded-full shadow-sm"><i data-lucide="shield-check" class="w-3 h-3"></i><span class="sr-only sm:not-sr-only">Hygiene</span></span>
                 <?php endif; ?>
                 <?php if ($stock <= 0): ?>
                   <div class="absolute inset-0 bg-white/60 flex items-center justify-center"><span class="bg-gray-900 text-white text-xs font-semibold px-3 py-1 rounded-full">Out of stock</span></div>
@@ -329,7 +508,7 @@ require __DIR__ . '/partials/head.php';
                     <input type="hidden" name="action" value="add" />
                     <input type="hidden" name="id" value="<?= e($product['id']) ?>" />
                     <input type="hidden" name="redirect" value="index.php#p-<?= (int) $product['id'] ?>" />
-                    <button class="w-full inline-flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-lg font-medium transition-colors"><i data-lucide="plus" class="w-4 h-4"></i><span data-cart-label>Add to Cart</span></button>
+                    <button class="w-full inline-flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white py-2.5 rounded-lg text-sm sm:text-base font-medium transition-colors"><i data-lucide="plus" class="w-4 h-4"></i><span data-cart-label>Add to Cart</span></button>
                   </form>
                 <?php else: ?>
                   <button disabled class="w-full bg-gray-100 text-gray-400 py-2.5 rounded-lg font-medium cursor-not-allowed">Unavailable</button>
@@ -360,7 +539,7 @@ require __DIR__ . '/partials/head.php';
           <p class="text-gray-400 text-sm">Connecting local stores with customers for a better shopping experience.</p>
         </div>
         <div><h4 class="font-semibold mb-4">Quick Links</h4><ul class="space-y-2 text-sm text-gray-400"><li><a href="index.php#stores" class="hover:text-white">Stores</a></li><li><a href="index.php#products" class="hover:text-white">Products</a></li><li><a href="cart.php" class="hover:text-white">Cart</a></li></ul></div>
-        <div><h4 class="font-semibold mb-4">For Business</h4><ul class="space-y-2 text-sm text-gray-400"><li><a href="login.php?role=vendor&mode=signup" class="hover:text-white">Register as Vendor</a></li><li><a href="login.php?role=supplier&mode=signup" class="hover:text-white">Become a Supplier</a></li><li><a href="login.php?role=delivery&mode=signup" class="hover:text-white">Delivery Partner</a></li></ul></div>
+        <div><h4 class="font-semibold mb-4">For Business</h4><ul class="space-y-2 text-sm text-gray-400"><li><a href="login.php?role=vendor&mode=signup" class="hover:text-white">Register as Vendor</a></li><li><a href="login.php?role=supplier&mode=signup" class="hover:text-white">Become a Supplier</a></li><li><a href="login.php?role=delivery&mode=signup" class="hover:text-white">Delivery Partner</a></li><li><a href="admin-login.php" class="hover:text-white">Admin Login</a></li></ul></div>
         <div><h4 class="font-semibold mb-4">Support</h4><ul class="space-y-2 text-sm text-gray-400"><li>Help Center</li><li>Privacy Policy</li><li>Terms &amp; Conditions</li></ul></div>
       </div>
       <div class="border-t border-gray-800 mt-10 pt-8 text-center text-gray-400 text-sm">© 2026 <?= e($brand) ?>. All rights reserved.</div>
@@ -377,7 +556,12 @@ require __DIR__ . '/partials/head.php';
   var btn = document.querySelector('[data-near-me]');
   var status = document.querySelector('[data-near-status]');
   var grid = document.getElementById('store-grid');
-  if (!btn || !grid) return;
+  var headerButtons = Array.prototype.slice.call(document.querySelectorAll('[data-header-near-me]'));
+  var headerLabels = Array.prototype.slice.call(document.querySelectorAll('[data-header-location-label]'));
+  var locationDialog = document.getElementById('location-choice');
+  var locationDialogStatus = document.getElementById('location-choice-status');
+  var locationUseButtons = Array.prototype.slice.call(document.querySelectorAll('[data-location-use]'));
+  var locationDismissButtons = Array.prototype.slice.call(document.querySelectorAll('[data-location-dismiss]'));
   var PARTNERS = [];
   try { PARTNERS = JSON.parse(document.getElementById('near-partners-data').textContent) || []; } catch (e) {}
 
@@ -415,6 +599,7 @@ require __DIR__ . '/partials/head.php';
       if (badge) { badge.textContent = fmt(d); badge.classList.remove('hidden'); }
     }
     function sortGrid() {
+      if (!grid) return;
       Array.prototype.slice.call(grid.children)
         .sort(function (a, b) { return parseFloat(a.dataset.km || 99999) - parseFloat(b.dataset.km || 99999); })
         .forEach(function (c) { grid.appendChild(c); });
@@ -436,6 +621,7 @@ require __DIR__ . '/partials/head.php';
 
   function showPartners(me) {
     var box = document.getElementById('near-partners'), g = document.getElementById('near-partners-grid');
+    if (!box || !g) return;
     var near = PARTNERS.map(function (p) { return Object.assign({ km: km(me, [p.lat, p.lng]) }, p); })
       .filter(function (p) { return p.km <= 20; })
       .sort(function (a, b) { return a.km - b.km; }).slice(0, 6);
@@ -451,28 +637,105 @@ require __DIR__ . '/partials/head.php';
   }
 
   function apply(me) {
-    status.textContent = 'Showing shops nearest to you first.';
-    btn.innerHTML = '<span>Refresh location</span>';
+    if (status) status.textContent = 'Showing shops nearest to you first.';
+    if (btn) btn.innerHTML = '<span>Refresh location</span>';
+    headerLabels.forEach(function (label) { label.textContent = 'Current location'; });
     placeCards(me);
     showPartners(me);
   }
 
-  btn.addEventListener('click', function () {
-    if (!navigator.geolocation) { status.textContent = 'Location is not available in this browser.'; return; }
-    status.textContent = 'Finding your location…';
+  function closeLocationDialog(remember) {
+    if (!locationDialog) return;
+    locationDialog.classList.add('hidden');
+    locationDialog.classList.remove('flex');
+    if (remember) {
+      try { localStorage.setItem('lk_location_prompt_dismissed', '1'); } catch (e) {}
+    }
+  }
+
+  function requestLocation() {
+    if (!navigator.geolocation) {
+      if (status) status.textContent = 'Location is not available in this browser.';
+      if (locationDialogStatus) {
+        locationDialogStatus.textContent = 'Location is not available in this browser. You can still browse all stores.';
+        locationDialogStatus.classList.remove('hidden');
+      }
+      return;
+    }
+    if (status) status.textContent = 'Finding your location…';
+    if (locationDialogStatus) {
+      locationDialogStatus.textContent = 'Waiting for your browser’s location permission…';
+      locationDialogStatus.classList.remove('hidden');
+    }
     navigator.geolocation.getCurrentPosition(function (p) {
       var me = [p.coords.latitude, p.coords.longitude];
-      try { localStorage.setItem('lk_loc', JSON.stringify({ pt: me, t: Date.now() })); } catch (e) {}
+      try {
+        localStorage.setItem('lk_customer_location', JSON.stringify({ coordinates: me, selectedAt: Date.now() }));
+        localStorage.setItem('lk_location_prompt_dismissed', '1');
+      } catch (e) {}
       apply(me);
-    }, function () { status.textContent = 'Location permission was denied. You can still browse all shops below.'; },
-    { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+      if (locationDialogStatus) locationDialogStatus.textContent = 'Location selected. Nearby shops are now shown first.';
+      closeLocationDialog(true);
+    }, function () {
+      if (status) status.textContent = 'Location permission was denied. You can still browse all shops below.';
+      if (locationDialogStatus) {
+        locationDialogStatus.textContent = 'Location was not shared. You can browse all stores without it.';
+        locationDialogStatus.classList.remove('hidden');
+      }
+      headerLabels.forEach(function (label) { label.textContent = 'Choose location'; });
+    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  }
+
+  headerButtons.forEach(function (headerBtn) {
+    headerBtn.addEventListener('click', function () {
+      var stores = document.getElementById('stores');
+      if (stores) stores.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      requestLocation();
+    });
   });
 
-  // Re-use a location the customer shared in the last 12 hours.
+  if (btn) btn.addEventListener('click', requestLocation);
+
+  locationUseButtons.forEach(function (button) {
+    button.addEventListener('click', requestLocation);
+  });
+  locationDismissButtons.forEach(function (button) {
+    button.addEventListener('click', function () { closeLocationDialog(true); });
+  });
+  if (locationDialog) {
+    locationDialog.addEventListener('click', function (event) {
+      if (event.target === locationDialog) closeLocationDialog(true);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !locationDialog.classList.contains('hidden')) closeLocationDialog(true);
+    });
+  }
+
+  // Re-use a location the customer explicitly shared with this browser.
   try {
-    var saved = JSON.parse(localStorage.getItem('lk_loc') || 'null');
-    if (saved && saved.pt && Date.now() - saved.t < 12 * 3600 * 1000) apply(saved.pt);
+    var saved = JSON.parse(localStorage.getItem('lk_customer_location') || 'null');
+    if (saved && saved.coordinates && Date.now() - saved.selectedAt < 12 * 3600 * 1000) {
+      apply(saved.coordinates);
+    } else {
+      var legacy = JSON.parse(localStorage.getItem('lk_loc') || 'null');
+      if (legacy && legacy.pt && Date.now() - legacy.t < 12 * 3600 * 1000) apply(legacy.pt);
+    }
   } catch (e) {}
+
+  if (locationDialog) {
+    var hasLoginPrompt = locationDialog.getAttribute('data-show-on-login') === 'true';
+    var dismissed = false, hasSavedLocation = false;
+    try {
+      dismissed = localStorage.getItem('lk_location_prompt_dismissed') === '1';
+      hasSavedLocation = !!localStorage.getItem('lk_customer_location') || !!localStorage.getItem('lk_loc');
+    } catch (e) {}
+    if ((hasLoginPrompt && !hasSavedLocation) || (!dismissed && !hasSavedLocation)) {
+      locationDialog.classList.remove('hidden');
+      locationDialog.classList.add('flex');
+      var closeButton = locationDialog.querySelector('[data-location-dismiss]');
+      if (closeButton) closeButton.focus();
+    }
+  }
 })();
 </script>
 <?php require __DIR__ . '/partials/foot.php'; ?>

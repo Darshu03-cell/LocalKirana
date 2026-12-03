@@ -68,6 +68,7 @@ function so_order_detail_html(array $o, string $qs): string {
   $addr    = order_delivery_address($o);
   $lines   = order_items($o['id']);
   $acct    = !empty($o['customerEmail']) ? account_find($o['customerEmail']) : null;
+  $contactEmail = account_contact_email_from_key((string) ($o['customerEmail'] ?? ''));
   $phone   = $acct['phone'] ?? ($o['phone'] ?? '');
   $returns = return_requests_for_order($o['id']);
   $redir   = 'superadmin.php?tab=orders&' . $qs;
@@ -84,7 +85,8 @@ function so_order_detail_html(array $o, string $qs): string {
     <div class="bg-gray-50 rounded-lg p-4 space-y-1">
       <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Customer</p>
       <p class="font-medium"><?= e($o['customerName']) ?></p>
-      <?php if (!empty($o['customerEmail'])): ?><p class="text-gray-600 flex items-center gap-1.5"><i data-lucide="mail" class="w-3.5 h-3.5"></i><?= e($o['customerEmail']) ?></p><?php endif; ?>
+      <?php if ($acct && !empty($acct['firebase_uid'])): ?><p class="text-gray-600 flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5"></i><?= e($acct['phone'] ?? '') ?></p>
+      <?php elseif ($contactEmail !== ''): ?><p class="text-gray-600 flex items-center gap-1.5"><i data-lucide="mail" class="w-3.5 h-3.5"></i><?= e($contactEmail) ?></p><?php endif; ?>
       <?php if ($phone !== ''): ?><p class="text-gray-600 flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5"></i><?= e($phone) ?></p><?php endif; ?>
       <p class="text-gray-600 flex items-start gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 mt-0.5 flex-shrink-0"></i><?= $addr !== '' ? e($addr) : '<span class="text-amber-600">No address on file</span>' ?></p>
     </div>
@@ -156,7 +158,7 @@ function so_order_detail_html(array $o, string $qs): string {
       <div>
         <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Return requests</p>
         <div class="space-y-2">
-          <?php foreach ($returns as $r): ?>
+          <?php foreach ($returns as $r): $returnCustomer = !empty($r['customerEmail']) ? account_find($r['customerEmail']) : null; ?>
             <div class="border rounded-lg p-3">
               <div class="flex items-center justify-between">
                 <span class="font-medium"><?= e($r['item']) ?> <span class="text-gray-400">× <?= e($r['quantity']) ?></span></span>
@@ -282,10 +284,10 @@ render_dashboard_start($shell);
             <th class="py-3 px-4">Order</th><th class="py-3 px-4">Customer</th><th class="py-3 px-4">Items</th><th class="py-3 px-4">Amount</th><th class="py-3 px-4">Payment</th><th class="py-3 px-4">Status</th><th class="py-3 px-4"></th>
           </tr></thead>
           <tbody>
-            <?php foreach ($shownOrders as $o): $ps = order_payment_status($o); $slug = so_order_slug($o['id']); ?>
+            <?php foreach ($shownOrders as $o): $ps = order_payment_status($o); $slug = so_order_slug($o['id']); $orderCustomer = !empty($o['customerEmail']) ? account_find($o['customerEmail']) : null; ?>
               <tr data-modal data-modal-title="Order <?= e($o['id']) ?>" data-modal-target="#od-<?= $slug ?>" class="border-b last:border-0 cursor-pointer hover:bg-green-50/60">
                 <td class="py-3 px-4"><span class="font-medium text-green-700"><?= e($o['id']) ?></span><br><span class="text-xs text-gray-400"><?= e($o['date']) ?></span></td>
-                <td class="py-3 px-4"><span class="font-medium"><?= e($o['customerName']) ?></span><?php if (!empty($o['customerEmail'])): ?><br><span class="text-xs text-gray-400"><?= e($o['customerEmail']) ?></span><?php endif; ?></td>
+                <td class="py-3 px-4"><span class="font-medium"><?= e($o['customerName']) ?></span><?php if ($orderCustomer && !empty($orderCustomer['firebase_uid'])): ?><br><span class="text-xs text-gray-400"><?= e($orderCustomer['phone'] ?? 'Phone sign-in') ?></span><?php elseif (account_contact_email_from_key((string) ($o['customerEmail'] ?? '')) !== ''): ?><br><span class="text-xs text-gray-400"><?= e(account_contact_email_from_key((string) $o['customerEmail'])) ?></span><?php endif; ?></td>
                 <td class="py-3 px-4"><?= e($o['items']) ?></td>
                 <td class="py-3 px-4 font-semibold">₹<?= e($o['total']) ?></td>
                 <td class="py-3 px-4"><div class="flex flex-col gap-1 items-start"><span class="text-xs border rounded-full px-2 py-0.5"><?= e($o['paymentMethod'] ?: 'Online') ?></span><?= so_pay_badge($ps) ?></div></td>
@@ -346,7 +348,7 @@ render_dashboard_start($shell);
               <tr class="border-b last:border-0 align-top">
                 <td class="py-3 pr-4 text-gray-500 whitespace-nowrap"><?= e($r['date']) ?></td>
                 <td class="py-3 pr-4 font-medium text-green-700"><?= e($r['orderId']) ?></td>
-                <td class="py-3 pr-4"><span class="font-medium"><?= e($r['customerName'] ?: '—') ?></span><?php if (!empty($r['customerEmail'])): ?><br><span class="text-xs text-gray-400"><?= e($r['customerEmail']) ?></span><?php endif; ?></td>
+                <td class="py-3 pr-4"><span class="font-medium"><?= e($r['customerName'] ?: '—') ?></span><?php if ($returnCustomer && !empty($returnCustomer['firebase_uid'])): ?><br><span class="text-xs text-gray-400"><?= e($returnCustomer['phone'] ?? 'Phone sign-in') ?></span><?php elseif (account_contact_email_from_key((string) ($r['customerEmail'] ?? '')) !== ''): ?><br><span class="text-xs text-gray-400"><?= e(account_contact_email_from_key((string) $r['customerEmail'])) ?></span><?php endif; ?></td>
                 <td class="py-3 pr-4"><?= e($r['item']) ?></td>
                 <td class="py-3 pr-4"><?= e($r['quantity']) ?></td>
                 <td class="py-3 pr-4 max-w-[18rem] text-gray-600"><?= e($r['reason']) ?></td>
@@ -385,12 +387,12 @@ render_dashboard_start($shell);
     <h3 class="font-bold text-lg mb-4">Customers <span class="text-gray-400 font-normal">(<?= count($customers) ?> can log in)</span></h3>
     <?php if ($customers): ?>
       <table class="w-full text-sm">
-        <thead><tr class="text-left text-gray-500 border-b"><th class="py-2 pr-4">Name</th><th class="py-2 pr-4">Login Email</th><th class="py-2 pr-4">Phone</th><th class="py-2 pr-4">Delivery Address</th><th class="py-2">Orders</th></tr></thead>
+        <thead><tr class="text-left text-gray-500 border-b"><th class="py-2 pr-4">Name</th><th class="py-2 pr-4">Sign-in</th><th class="py-2 pr-4">Phone</th><th class="py-2 pr-4">Delivery Address</th><th class="py-2">Orders</th></tr></thead>
         <tbody>
           <?php foreach ($customers as $c): $addr = format_address($c['address'] ?? '', $c['city'] ?? '', $c['pincode'] ?? ''); ?>
             <tr class="border-b last:border-0 align-top">
               <td class="py-3 pr-4 font-medium"><?= e($c['name'] ?: '—') ?></td>
-              <td class="py-3 pr-4 text-green-700"><?= e($c['email']) ?></td>
+              <td class="py-3 pr-4 text-green-700"><?= e(account_contact_label($c)) ?></td>
               <td class="py-3 pr-4"><?= e($c['phone'] ?: '—') ?></td>
               <td class="py-3 pr-4 max-w-[18rem] text-gray-600"><?= $addr !== '' ? e($addr) : '<span class="text-amber-600 text-xs">No address set</span>' ?></td>
               <td class="py-3"><?= (int) ($orderCountByEmail[strtolower($c['email'])] ?? 0) ?></td>

@@ -41,8 +41,13 @@ require __DIR__ . '/partials/head.php';
         <h3 class="font-semibold text-lg mb-4 flex items-center gap-2"><i data-lucide="user" class="w-5 h-5 text-green-600"></i>Personal details</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><label class="block text-sm font-medium mb-1">Full name</label><input name="name" required value="<?= e($user['name'] ?? '') ?>" class="w-full border rounded-lg px-3 py-2" /></div>
-          <div><label class="block text-sm font-medium mb-1">Email</label><input value="<?= e($user['email'] ?? '') ?>" disabled class="w-full border rounded-lg px-3 py-2 bg-gray-50 text-gray-500" /></div>
-          <div><label class="block text-sm font-medium mb-1">Phone</label><input name="phone" value="<?= e($user['phone'] ?? '') ?>" placeholder="+91 ..." class="w-full border rounded-lg px-3 py-2" /></div>
+          <?php if (!empty($user['phone_auth'])): ?>
+            <div><label class="block text-sm font-medium mb-1">Sign-in method</label><input value="Verified phone" disabled class="w-full border rounded-lg px-3 py-2 bg-gray-50 text-gray-500" /></div>
+            <div><label class="block text-sm font-medium mb-1">Verified phone</label><input value="<?= e($user['phone'] ?? '') ?>" disabled class="w-full border rounded-lg px-3 py-2 bg-gray-50 text-gray-500" /></div>
+          <?php else: ?>
+            <div><label class="block text-sm font-medium mb-1">Email</label><input value="<?= e($user['contact_email'] ?? $user['email'] ?? '') ?>" disabled class="w-full border rounded-lg px-3 py-2 bg-gray-50 text-gray-500" /></div>
+            <div><label class="block text-sm font-medium mb-1">Phone</label><input name="phone" value="<?= e($user['phone'] ?? '') ?>" placeholder="+91 ..." class="w-full border rounded-lg px-3 py-2" /></div>
+          <?php endif; ?>
         </div>
       </div>
 

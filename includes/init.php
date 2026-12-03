@@ -18,6 +18,8 @@ if (session_status() === PHP_SESSION_NONE) {
     'lifetime' => 0,      // cookie lives until the browser is closed
     'path'     => '/',    // valid across the whole app
     'httponly' => true,   // not readable from JavaScript
+    'secure'   => (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+      || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443',
     'samesite' => 'Lax',  // sent on normal navigation and same-site form posts
   ]);
   session_start();

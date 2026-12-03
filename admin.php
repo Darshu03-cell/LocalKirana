@@ -422,19 +422,19 @@ render_dashboard_start($shell);
 
       <?php if ($shownAccounts): ?>
         <table class="w-full text-sm">
-          <thead><tr class="text-left text-gray-500 border-b"><th class="py-2 pr-4">Name</th><th class="py-2 pr-4">Login Email</th><th class="py-2 pr-4">Role</th><th class="py-2 pr-4">Store / Phone</th><th class="py-2">Actions</th></tr></thead>
+          <thead><tr class="text-left text-gray-500 border-b"><th class="py-2 pr-4">Name</th><th class="py-2 pr-4">Sign-in</th><th class="py-2 pr-4">Role</th><th class="py-2 pr-4">Store / Phone</th><th class="py-2">Actions</th></tr></thead>
           <tbody>
             <?php foreach ($shownAccounts as $a): $isSelf = strtolower($a['email'] ?? '') === strtolower($user['email'] ?? ''); ?>
               <tr class="border-b last:border-0">
                 <td class="py-3 pr-4 font-medium"><?= e($a['name'] ?? '—') ?><?php if ($isSelf): ?> <span class="text-xs text-gray-400">(you)</span><?php endif; ?></td>
-                <td class="py-3 pr-4 text-green-700"><?= e($a['email'] ?? '') ?></td>
+                <td class="py-3 pr-4 text-green-700"><?= e(account_contact_label($a)) ?></td>
                 <td class="py-3 pr-4"><?= role_badge($a['role'] ?? 'other') ?></td>
                 <td class="py-3 pr-4 text-gray-600"><?= e($a['shopName'] ?? ($a['phone'] ?? '—')) ?></td>
                 <td class="py-3">
                   <?php if ($isSelf): ?>
                     <span class="text-xs text-gray-400">Current session</span>
                   <?php else: ?>
-                    <form method="post" action="actions.php" data-confirm="Revoke login access for <?= e($a['email'] ?? '') ?>? They will no longer be able to sign in.">
+                    <form method="post" action="actions.php" data-confirm="Revoke login access for <?= e(!empty($a['firebase_uid']) ? ('the phone account ' . ($a['phone'] ?? '')) : ($a['email'] ?? 'this user')) ?>? They will no longer be able to sign in.">
                       <input type="hidden" name="do" value="account_revoke" />
                       <input type="hidden" name="email" value="<?= e($a['email'] ?? '') ?>" />
                       <button class="text-sm border rounded-lg px-3 py-1.5 hover:bg-red-50 text-red-600 border-red-200">Revoke login</button>
