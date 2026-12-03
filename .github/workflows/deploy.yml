@@ -132,6 +132,8 @@ jobs:
         run: |
           python - <<'PY'
           import ftplib
+          import hashlib
+          import io
           import os
           from pathlib import Path
 
@@ -147,7 +149,13 @@ jobs:
                   raise RuntimeError(
                       f"Uploaded login page size mismatch: local={page.stat().st_size}, remote={remote_size}"
                   )
-              print(f"Phone sign-in page uploaded and verified ({remote_size} bytes).")
+              remote_file = io.BytesIO()
+              ftp.retrbinary("RETR login.php", remote_file.write)
+              local_hash = hashlib.sha256(page.read_bytes()).hexdigest()
+              remote_hash = hashlib.sha256(remote_file.getvalue()).hexdigest()
+              if remote_hash != local_hash:
+                  raise RuntimeError("Uploaded login page content does not match the repository file.")
+              print(f"Phone sign-in page uploaded and verified ({remote_size} bytes; SHA-256 matches).")
           finally:
               try:
                   ftp.quit()
