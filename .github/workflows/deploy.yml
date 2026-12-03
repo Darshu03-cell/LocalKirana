@@ -123,3 +123,34 @@ jobs:
               except ftplib.all_errors:
                   ftp.close()
           PY
+
+      - name: Upload and verify phone sign-in page
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import ftplib
+          import os
+          from pathlib import Path
+
+          page = Path("login.php")
+          ftp = ftplib.FTP(os.environ["FTP_SERVER"], timeout=30)
+          try:
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+              ftp.cwd("kirana")
+              with page.open("rb") as file:
+                  ftp.storbinary("STOR login.php", file)
+              remote_size = ftp.size("login.php")
+              if remote_size != page.stat().st_size:
+                  raise RuntimeError(
+                      f"Uploaded login page size mismatch: local={page.stat().st_size}, remote={remote_size}"
+                  )
+              print(f"Phone sign-in page uploaded and verified ({remote_size} bytes).")
+          finally:
+              try:
+                  ftp.quit()
+              except ftplib.all_errors:
+                  ftp.close()
+          PY
