@@ -404,9 +404,16 @@ require __DIR__ . '/partials/head.php';
                     'auth/quota-exceeded': 'SMS verification is temporarily unavailable. Please try again later.',
                     'auth/invalid-verification-code': 'That code is incorrect. Check it and try again.',
                     'auth/code-expired': 'That code has expired. Request a new one.',
-                    'auth/captcha-check-failed': 'The reCAPTCHA check failed. Refresh the page and try again.'
+                    'auth/captcha-check-failed': 'The reCAPTCHA check failed. Refresh the page and try again.',
+                    'auth/operation-not-allowed': 'Phone sign-in is not enabled in Firebase Authentication.',
+                    'auth/unauthorized-domain': 'This website domain is not authorized in Firebase Authentication.',
+                    'auth/invalid-app-credential': 'Firebase could not verify this app. Check the authorized domain and reCAPTCHA settings.',
+                    'auth/network-request-failed': 'Network request failed. Check your internet connection and try again.',
+                    'auth/invalid-api-key': 'The Firebase API key is invalid. Check the Firebase web app settings.'
                   };
-                  status.textContent = messages[code] || 'Phone verification could not be completed. Please try again.';
+                  status.textContent = messages[code] || (code
+                    ? 'Phone verification failed (' + code + '). Please share this error code for help.'
+                    : 'Phone verification could not be completed. Please try again.');
                   status.className = 'min-h-5 text-sm text-red-700';
                 }
                 function resetVerifier() {
