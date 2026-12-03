@@ -37,6 +37,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify Firebase web settings
+        env:
+          FB_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY }}
+          FB_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          FB_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FB_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+        run: |
+          test -n "$FB_API_KEY" || { echo "::error::Missing repository variable FIREBASE_WEB_API_KEY"; exit 1; }
+          test -n "$FB_AUTH_DOMAIN" || { echo "::error::Missing repository variable FIREBASE_AUTH_DOMAIN"; exit 1; }
+          test -n "$FB_PROJECT_ID" || { echo "::error::Missing repository variable FIREBASE_PROJECT_ID"; exit 1; }
+          test -n "$FB_APP_ID" || { echo "::error::Missing repository variable FIREBASE_APP_ID"; exit 1; }
+
       # Write production settings into a local config file, never into git.
       - name: Write production configuration
         env:
