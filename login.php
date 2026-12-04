@@ -398,6 +398,9 @@ require __DIR__ . '/partials/head.php';
 
                 function showError(error) {
                   const code = error && error.code ? error.code : '';
+                  const detail = error && typeof error.message === 'string'
+                    ? error.message.slice(0, 180)
+                    : '';
                   const messages = {
                     'auth/invalid-phone-number': 'Enter a complete phone number with country code.',
                     'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.',
@@ -413,7 +416,9 @@ require __DIR__ . '/partials/head.php';
                   };
                   status.textContent = messages[code] || (code
                     ? 'Phone verification failed (' + code + '). Please share this error code for help.'
-                    : 'Phone verification could not be completed. Please try again.');
+                    : detail
+                      ? 'Phone verification failed: ' + detail
+                      : 'Phone verification failed for an unknown reason. Refresh the page and try again.');
                   status.className = 'min-h-5 text-sm text-red-700';
                 }
                 function resetVerifier() {
